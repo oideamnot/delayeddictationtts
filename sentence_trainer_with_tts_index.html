@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sentence Trainer (with TTS)</title>
+  <style>
+    :root{
+      --bg:#0b1020; --panel:#141b34; --soft:#1f284a; --text:#e8ecff; --muted:#a7b0d8; --accent:#5cc8ff; --accent2:#7df1b9; --danger:#ff7a7a;
+    }
+    html,body{height:100%;}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif;background:linear-gradient(120deg, #0b1020, #101735 60%, #0b1020);color:var(--text);}
+    .wrap{max-width:900px;margin:0 auto;padding:24px;}
+    .card{background:var(--panel);border:1px solid #223;box-shadow:0 10px 30px rgba(0,0,0,.35);border-radius:16px;padding:20px;}
+    h1{margin:0 0 8px;font-weight:750;letter-spacing:.2px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    textarea{width:100%;min-height:220px;resize:vertical;border-radius:12px;border:1px solid #2a335d;background:var(--soft);color:var(--text);padding:14px;font-size:16px;line-height:1.5;}
+    .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+    .row > *{flex:1}
+    .btn{appearance:none;border:0;border-radius:12px;padding:12px 16px;background:var(--accent);color:#07111b;font-weight:700;cursor:pointer;box-shadow:0 6px 16px rgba(92,200,255,.25);} 
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    .btn.secondary{background:#2d396d;color:var(--text)}
+    .btn.ghost{background:transparent;border:1px solid #32407a;color:var(--text)}
+    .btn.danger{background:var(--danger);color:#210d0d}
+    .grid{display:grid;grid-template-columns:1fr;gap:14px}
+    .controls{display:flex;gap:10px;flex-wrap:wrap}
+    .controls .btn{flex:1 1 140px}
+    label{font-size:14px;color:var(--muted)}
+    select,input[type="checkbox"],input[type="range"]{background:var(--soft);color:var(--text);border:1px solid #2a335d;border-radius:10px;padding:8px;}
+    .stack{display:grid;gap:8px}
+    .viewer{display:none}
+    .display{min-height:120px;border-radius:14px;background:#0e1634;border:1px solid #233063;display:flex;align-items:center;justify-content:center;padding:20px;font-size:28px;text-align:center}
+    .timers{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:8px;color:var(--muted)}
+    .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#1e274b;border:1px solid #2a3462;color:#cfe0ff;font-weight:700;font-variant-numeric:tabular-nums}
+    .status{font-size:13px;text-transform:uppercase;letter-spacing:.12em;color:#86a0ff}
+    .footer{margin-top:16px;font-size:12px;color:#8ea1d1}
+    .hr{height:1px;background:#263159;margin:8px 0 12px 0}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card input">
+      <h1>Sentence Trainer</h1>
+      <p class="lead">Paste <strong>one sentence per line</strong>. Click <em>OK</em> to start the timed show → hide → write cycle. Now with optional Text‑to‑Speech (TTS).</p>
+      <div class="grid">
+        <textarea id="sentences" placeholder="Type or paste sentences here… One per line."></textarea>
+        <div class="row" style="align-items:flex-start">
+          <div class="stack" style="flex:2">
+            <label><input type="checkbox" id="ttsToggle"> 🔊 Speak sentences (TTS)</label>
+            <div class="row">
+              <div class="stack">
+                <label for="voiceSelect">Voice</label>
+                <select id="voiceSelect" disabled></select>
+              </div>
+              <div class="stack">
+                <label for="rate">Rate: <span id="rateVal">1.0</span></label>
+                <input type="range" id="rate" min="0.6" max="1.4" value="1.0" step="0.05" disabled>
+              </div>
+              <div class="stack">
+                <label for="pitch">Pitch: <span id="pitchVal">1.0</span></label>
+                <input type="range" id="pitch" min="0.5" max="1.5" value="1.0" step="0.05" disabled>
+              </div>
+            </div>
+          </div>
+          <div style="flex:1;display:flex;gap:10px;justify-content:flex-end">
+            <button class="btn secondary" id="demoBtn" title="Quick demo">Demo</button>
+            <button class="btn" id="okBtn">OK</button>
+          </div>
+        </div>
+      </div>
+      <div class="footer">Tip: Your last list is saved locally on this device.</div>
+    </div>
+
+    <div class="card viewer">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div class="status" id="phase">Ready</div>
+        <div class="badge" id="progress">0 / 0</div>
+      </div>
+      <div class="hr"></div>
+      <div class="display" id="display">—</div>
+      <div class="timers">
+        <span>⏳</span> <span id="countdown" class="badge">0</span>
+      </div>
+      <div class="controls" style="margin-top:14px">
+        <button class="btn secondary" id="restartBtn">Restart</button>
+        <button class="btn" id="nextBtn" disabled>Next</button>
+        <button class="btn ghost" id="speakBtn">Speak now</button>
+        <button class="btn danger" id="backBtn">Back to input</button>
+      </div>
+      <div class="footer">Keyboard: <b>Space</b> = Next • <b>R</b> = Restart • <b>B</b> = Back</div>
+    </div>
+  </div>
+
+  <script>
+    // --- State ---
+    const ui = {
+      inputCard: document.querySelector('.card.input'),
+      viewerCard: document.querySelector('.card.viewer'),
+      textarea: document.getElementById('sentences'),
+      okBtn: document.getElementById('okBtn'),
+      demoBtn: document.getElementById('demoBtn'),
+      display: document.getElementById('display'),
+      countdown: document.getElementById('countdown'),
+      phase: document.getElementById('phase'),
+      progress: document.getElementById('progress'),
+      restartBtn: document.getElementById('restartBtn'),
+      nextBtn: document.getElementById('nextBtn'),
+      backBtn: document.getElementById('backBtn'),
+      speakBtn: document.getElementById('speakBtn'),
+      ttsToggle: document.getElementById('ttsToggle'),
+      voiceSelect: document.getElementById('voiceSelect'),
+      rate: document.getElementById('rate'),
+      pitch: document.getElementById('pitch'),
+      rateVal: document.getElementById('rateVal'),
+      pitchVal: document.getElementById('pitchVal'),
+    };
+
+    let sentences = [];
+    let idx = 0;
+    let timer = null;
+    let remain = 0;
+    let phase = 'idle'; // show | hide | write | again
+
+    // --- Persistence ---
+    const LS_KEY = 'sentence-trainer-list';
+    const LS_TTS = 'sentence-trainer-tts';
+    const LS_VOICE = 'sentence-trainer-voice';
+    const LS_RATE = 'sentence-trainer-rate';
+    const LS_PITCH = 'sentence-trainer-pitch';
+
+    // Restore previous
+    try{
+      const saved = localStorage.getItem(LS_KEY);
+      if(saved) ui.textarea.value = JSON.parse(saved).join('\n');
+      const ttsEnabled = localStorage.getItem(LS_TTS) === '1';
+      ui.ttsToggle.checked = ttsEnabled;
+      setTTSEnabled(ttsEnabled);
+      const savedRate = parseFloat(localStorage.getItem(LS_RATE) || '1');
+      const savedPitch = parseFloat(localStorage.getItem(LS_PITCH) || '1');
+      ui.rate.value = savedRate; ui.rateVal.textContent = savedRate.toFixed(2);
+      ui.pitch.value = savedPitch; ui.pitchVal.textContent = savedPitch.toFixed(2);
+    }catch(e){}
+
+    // --- TTS (Web Speech API) ---
+    let voices = [];
+    function populateVoices(){
+      voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+      const sel = ui.voiceSelect; sel.innerHTML = '';
+      if(!voices.length){ sel.disabled = true; sel.innerHTML = '<option>No voices available</option>'; return; }
+      voices.forEach((v,i)=>{
+        const opt = document.createElement('option');
+        opt.value = v.name; opt.textContent = `${v.name} — ${v.lang}`;
+        sel.appendChild(opt);
+      });
+      sel.disabled = !ui.ttsToggle.checked;
+      const saved = localStorage.getItem(LS_VOICE);
+      if(saved){
+        const match = [...sel.options].find(o=>o.value===saved);
+        if(match) sel.value = saved;
+      }else{
+        // try pick an English or system default
+        const pref = voices.find(v=>/en-|ga-|es-|fr-/i.test(v.lang)) || voices[0];
+        if(pref) sel.value = pref.name;
+      }
+    }
+    if('speechSynthesis' in window){
+      populateVoices();
+      window.speechSynthesis.onvoiceschanged = populateVoices;
+    }
+
+    function setTTSEnabled(on){
+      ui.voiceSelect.disabled = !on || voices.length===0;
+      ui.rate.disabled = !on; ui.pitch.disabled = !on;
+      localStorage.setItem(LS_TTS, on ? '1' : '0');
+    }
+
+    function speak(text){
+      if(!ui.ttsToggle.checked) return;
+      if(!('speechSynthesis' in window)) return;
+      try{ speechSynthesis.cancel(); }catch(e){}
+      const u = new SpeechSynthesisUtterance(text);
+      const vName = ui.voiceSelect.value;
+      const v = voices.find(v=>v.name===vName);
+      if(v) u.voice = v;
+      u.rate = parseFloat(ui.rate.value)||1;
+      u.pitch = parseFloat(ui.pitch.value)||1;
+      speechSynthesis.speak(u);
+    }
+
+    ui.ttsToggle.addEventListener('change', e=> setTTSEnabled(e.target.checked));
+    ui.voiceSelect.addEventListener('change', ()=> localStorage.setItem(LS_VOICE, ui.voiceSelect.value));
+    ui.rate.addEventListener('input', ()=>{ ui.rateVal.textContent = (+ui.rate.value).toFixed(2); localStorage.setItem(LS_RATE, ui.rate.value); });
+    ui.pitch.addEventListener('input', ()=>{ ui.pitchVal.textContent = (+ui.pitch.value).toFixed(2); localStorage.setItem(LS_PITCH, ui.pitch.value); });
+
+    // --- Helpers ---
+    function showInput(){ ui.inputCard.style.display='block'; ui.viewerCard.style.display='none'; cancelTimer(); }
+    function showViewer(){ ui.inputCard.style.display='none'; ui.viewerCard.style.display='block'; }
+    function cancelTimer(){ if(timer){ clearInterval(timer); timer=null; } }
+    function setPhase(p){ phase=p; ui.phase.textContent = p.toUpperCase(); }
+
+    function setProgress(){ ui.progress.textContent = `${Math.min(idx+1, sentences.length)} / ${sentences.length}`; }
+
+    function startCycle(){
+      if(idx>=sentences.length){ finish(); return; }
+      setProgress();
+      // Phase: SHOW 5s
+      setPhase('show');
+      ui.display.textContent = sentences[idx];
+      remain = 5; ui.countdown.textContent = remain;
+      ui.nextBtn.disabled = true; // next locked during timers
+      speak(sentences[idx]);
+      cancelTimer();
+      timer = setInterval(()=>{
+        remain--; ui.countdown.textContent = remain;
+        if(remain<=0){ clearInterval(timer); timer=null; hidePhase(); }
+      },1000);
+    }
+
+    function hidePhase(){
+      setPhase('hide');
+      ui.display.textContent = '';
+      remain = 3; ui.countdown.textContent = remain;
+      cancelTimer();
+      timer = setInterval(()=>{
+        remain--; ui.countdown.textContent = remain;
+        if(remain<=0){ clearInterval(timer); timer=null; writePhase(); }
+      },1000);
+    }
+
+    function writePhase(){
+      setPhase('write');
+      ui.display.textContent = 'WRITE';
+      ui.countdown.textContent = 0;
+      ui.nextBtn.disabled = false; // first Next will show again
+    }
+
+    function showAgain(){
+      setPhase('again');
+      ui.display.textContent = sentences[idx];
+      ui.countdown.textContent = 0;
+      ui.nextBtn.disabled = false; // second Next will advance
+      speak(sentences[idx]);
+    }
+
+    function next(){
+      if(phase==='write'){ showAgain(); return; }
+      if(phase==='again'){ idx++; startCycle(); return; }
+      // if clicked during timers, ignore
+    }
+
+    function restart(){ cancelTimer(); startCycle(); }
+
+    function finish(){
+      setPhase('done');
+      ui.display.textContent = 'All done!';
+      ui.countdown.textContent = 0;
+      ui.nextBtn.disabled = true;
+    }
+
+    // --- Events ---
+    ui.okBtn.addEventListener('click', ()=>{
+      sentences = ui.textarea.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+      if(!sentences.length){ alert('Please enter at least one sentence.'); return; }
+      localStorage.setItem(LS_KEY, JSON.stringify(sentences));
+      showViewer(); idx=0; startCycle();
+    });
+
+    ui.demoBtn.addEventListener('click', ()=>{
+      ui.textarea.value = [
+        'La bibliothèque est fermée le lundi.',
+        'Me gusta pasar tiempo con mis amigos.',
+        'Is fearr an tsláinte ná an táinte.',
+        'The quick brown fox jumps over the lazy dog.'
+      ].join('\n');
+    });
+
+    ui.restartBtn.addEventListener('click', restart);
+    ui.nextBtn.addEventListener('click', next);
+    ui.backBtn.addEventListener('click', ()=>{ showInput(); });
+    ui.speakBtn.addEventListener('click', ()=>{ if(idx<sentences.length) speak(sentences[idx]); });
+
+    window.addEventListener('keydown', (e)=>{
+      if(ui.viewerCard.style.display!=='block') return;
+      if(e.code==='Space'){ e.preventDefault(); next(); }
+      if(e.key==='r' || e.key==='R'){ e.preventDefault(); restart(); }
+      if(e.key==='b' || e.key==='B'){ e.preventDefault(); showInput(); }
+    });
+
+    // Start on input view
+    showInput();
+  </script>
+</body>
+</html>
